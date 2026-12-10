@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🎅 Secret Santa Wishlist</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="snow" id="snow" aria-hidden="true"></div>
+
+  <header class="hero">
+    <h1><span class="bounce">🎅</span> Secret Santa Wishlist <span class="bounce">🎁</span></h1>
+    <p>Add your name, your interest, the gift you want and a link. Everyone can view the wishlists and find the perfect gift.</p>
+    <div class="stats">
+      <div class="stat"><span id="statCount">0</span><small>wishes</small></div>
+      <div class="stat"><span id="statTotal">₹0</span><small>total budget</small></div>
+    </div>
+  </header>
+
+  <main>
+    <section class="card form-card">
+      <h2>✨ Add your wish</h2>
+      <form id="wishForm" autocomplete="off">
+        <div class="grid-2">
+          <label>
+            Your name
+            <input type="text" id="name" maxlength="40" required placeholder="e.g. Krishiv" />
+          </label>
+          <label>
+            Interest
+            <select id="interest" required>
+              <option value="">Choose a category…</option>
+              <option>Robotics & Electronics</option>
+              <option>Gaming</option>
+              <option>Books & Reading</option>
+              <option>Music</option>
+              <option>Sports & Fitness</option>
+              <option>Art & Craft</option>
+              <option>Tech & Gadgets</option>
+              <option>Food & Cooking</option>
+              <option>Other</option>
+            </select>
+          </label>
+          <label>
+            Product you want
+            <input type="text" id="product" maxlength="80" required placeholder="e.g. Arduino Uno R3" />
+          </label>
+          <label>
+            Cost (₹)
+            <input type="number" id="cost" min="0" step="1" required placeholder="e.g. 799" />
+          </label>
+          <label class="full">
+            Product link
+            <input type="url" id="link" placeholder="https://..." />
+          </label>
+        </div>
+        <button type="submit" class="btn">Add to wishlist 🎄</button>
+        <p class="error" id="formError"></p>
+      </form>
+    </section>
+
+    <section class="toolbar">
+      <div class="chips" id="chips"></div>
+      <input type="search" id="search" placeholder="🔍 Search names or products" />
+    </section>
+
+    <section id="wishGrid" class="wish-grid"></section>
+    <p class="empty" id="emptyMsg" hidden>No wishes yet. Be the first to add one! ⭐</p>
+  </main>
+
+  <footer>Made with ❤️ for Secret Santa · Happy gifting 🎅</footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
