@@ -1,39 +1,71 @@
-const STORAGE_KEY = "secretSantaWishlist";
+/* ==========================================================
+   Secret Santa Wishlist: shared Firestore storage + animations
+   ========================================================== */
 
+const firebaseConfig = {
+  apiKey: "AIzaSyCLo0woUW2rp4hWNTcKB3be12zPF2m-NSk",
+  authDomain: "secret-santa-c9c90.firebaseapp.com",
+  projectId: "secret-santa-c9c90",
+  storageBucket: "secret-santa-c9c90.firebasestorage.app",
+  messagingSenderId: "951656301333",
+  appId: "1:951656301333:web:f1c4d7e5f93d7eb91c9f1c",
+};
+
+/* ---------- Firebase ---------- */
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+const wishesRef = db.collection("wishes");
+
+/* ---------- DOM ---------- */
 const form = document.getElementById("wishForm");
+const submitBtn = document.getElementById("submitBtn");
 const grid = document.getElementById("wishGrid");
 const chipsEl = document.getElementById("chips");
 const searchEl = document.getElementById("search");
 const emptyMsg = document.getElementById("emptyMsg");
+const statusEl = document.getElementById("status");
 const errorEl = document.getElementById("formError");
 const statCount = document.getElementById("statCount");
 const statTotal = document.getElementById("statTotal");
+const toastEl = document.getElementById("toast");
 
-let wishes = loadWishes();
+/* ---------- State ---------- */
+let wishes = [];
 let activeCategory = "All";
+let toastTimer = null;
+let lastCount = -1;
+let lastTotal = -1;
 
-/* ---------- Storage ---------- */
-function loadWishes() {
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
-  } catch {
-    return [];
+/* ---------- Live sync: everyone sees the same list ---------- */
+wishesRef.orderBy("createdAt", "desc").onSnapshot(
+  (snapshot) => {
+    wishes = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+    statusEl.hidden = true;
+    render();
+  },
+  (err) => {
+    console.error(err);
+    statusEl.hidden = false;
+    statusEl.classList.add("error");
+    statusEl.textContent =
+      "⚠️ Couldn't load wishes. Check the Firebase config and Firestore rules.";
+    showToast("Couldn't connect to the wishlist database", true);
   }
-}
-function saveWishes() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(wishes));
-}
+);
 
 /* ---------- Helpers ---------- */
 const colors = ["#e5484d", "#f0c14b", "#3fb950", "#58a6ff", "#bc8cff", "#ff7b72", "#39d0d8"];
+
 function colorFor(name) {
   let hash = 0;
   for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
   return colors[hash % colors.length];
 }
+
 function formatINR(n) {
   return "₹" + Number(n).toLocaleString("en-IN");
 }
+
 function isSafeUrl(value) {
   try {
     const u = new URL(value);
@@ -43,14 +75,59 @@ function isSafeUrl(value) {
   }
 }
 
+function showToast(message, isError = false) {
+  toastEl.textContent = message;
+  toastEl.classList.toggle("error", isError);
+  toastEl.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove("show"), 3000);
+}
+
+/* Count-up animation for the stats */
+function animateNumber(el, from, to, format, duration = 700) {
+  const start = performance.now();
+  function frame(now) {
+    const progress = Math.min((now - start) / duration, 1);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    const value = Math.round(from + (to - from) * eased);
+    el.textContent = format(value);
+    if (progress < 1) requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+function pulse(el) {
+  el.classList.remove("pulse");
+  void el.offsetWidth; // restart the animation
+  el.classList.add("pulse");
+}
+
+/* Confetti burst when a wish is added */
+function confettiBurst() {
+  const pieces = 60;
+  const palette = ["#e5484d", "#f0c14b", "#3fb950", "#58a6ff", "#bc8cff", "#ff7b72"];
+  for (let i = 0; i < pieces; i++) {
+    const el = document.createElement("span");
+    el.className = "confetti-piece";
+    el.style.background = palette[i % palette.length];
+    el.style.setProperty("--dx", `${(Math.random() - 0.5) * 80}vw`);
+    el.style.setProperty("--dy", `${-20 - Math.random() * 60}vh`);
+    el.style.setProperty("--spin", `${Math.random() * 720 - 360}deg`);
+    el.style.animationDelay = `${Math.random() * 0.15}s`;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 2000);
+  }
+}
+
 /* ---------- Rendering ---------- */
 function renderChips() {
   const categories = ["All", ...new Set(wishes.map((w) => w.interest))];
   chipsEl.innerHTML = "";
-  categories.forEach((cat) => {
+  categories.forEach((cat, i) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "chip" + (cat === activeCategory ? " active" : "");
+    btn.style.animationDelay = `${i * 50}ms`;
     btn.textContent = cat;
     btn.addEventListener("click", () => {
       activeCategory = cat;
@@ -61,9 +138,18 @@ function renderChips() {
 }
 
 function renderStats() {
-  const total = wishes.reduce((sum, w) => sum + Number(w.cost), 0);
-  statCount.textContent = wishes.length;
-  statTotal.textContent = formatINR(total);
+  const total = wishes.reduce((sum, w) => sum + Number(w.cost || 0), 0);
+
+  if (wishes.length !== lastCount) {
+    animateNumber(statCount, Math.max(lastCount, 0), wishes.length, (v) => v);
+    pulse(statCount);
+    lastCount = wishes.length;
+  }
+  if (total !== lastTotal) {
+    animateNumber(statTotal, Math.max(lastTotal, 0), total, formatINR);
+    pulse(statTotal);
+    lastTotal = total;
+  }
 }
 
 function render() {
@@ -81,7 +167,9 @@ function render() {
   grid.innerHTML = "";
   visible.forEach((w, i) => grid.appendChild(buildCard(w, i)));
 
-  emptyMsg.hidden = visible.length > 0;
+  emptyMsg.hidden = visible.length > 0 || !statusEl.hidden ? true : false;
+  if (statusEl.hidden && visible.length === 0) emptyMsg.hidden = false;
+
   renderChips();
   renderStats();
 }
@@ -89,27 +177,27 @@ function render() {
 function buildCard(w, index) {
   const card = document.createElement("article");
   card.className = "wish";
-  card.style.animationDelay = `${index * 60}ms`;
-
-  const top = document.createElement("div");
-  top.className = "wish-top";
+  card.style.animationDelay = `${index * 70}ms`;
 
   const who = document.createElement("div");
   who.className = "who";
+
   const avatar = document.createElement("div");
   avatar.className = "avatar";
   avatar.style.background = `linear-gradient(135deg, ${colorFor(w.name)}, #222)`;
   avatar.textContent = w.name.charAt(0).toUpperCase();
+
   const nameEl = document.createElement("span");
   nameEl.textContent = w.name;
   who.append(avatar, nameEl);
 
+  const top = document.createElement("div");
+  top.className = "wish-top";
+  top.appendChild(who);
+
   const tag = document.createElement("span");
   tag.className = "tag";
   tag.textContent = w.interest;
-
-  top.append(who);
-  card.append(top, tag);
 
   const product = document.createElement("div");
   product.className = "product";
@@ -132,20 +220,30 @@ function buildCard(w, index) {
   remove.type = "button";
   remove.className = "remove";
   remove.textContent = "🗑 Remove";
-  remove.addEventListener("click", () => {
-    if (confirm(`Remove ${w.name}'s wish?`)) {
-      wishes = wishes.filter((x) => x.id !== w.id);
-      saveWishes();
-      render();
+  remove.addEventListener("click", async () => {
+    if (!confirm(`Remove ${w.name}'s wish?`)) return;
+    card.classList.add("removing");
+    try {
+      await wishesRef.doc(w.id).delete();
+      showToast("Wish removed 🗑️");
+    } catch (err) {
+      console.error(err);
+      card.classList.remove("removing");
+      showToast("Couldn't remove the wish. Try again.", true);
     }
   });
 
-  card.append(product, price, remove);
+  card.append(top, tag, product, price, remove);
   return card;
 }
 
-/* ---------- Events ---------- */
-form.addEventListener("submit", (e) => {
+/* ---------- Add a wish ---------- */
+function setLoading(isLoading) {
+  submitBtn.disabled = isLoading;
+  submitBtn.textContent = isLoading ? "Adding… 🎁" : "Add to wishlist 🎄";
+}
+
+form.addEventListener("submit", async (e) => {
   e.preventDefault();
   errorEl.textContent = "";
 
@@ -157,6 +255,9 @@ form.addEventListener("submit", (e) => {
 
   if (!name || !interest || !product || cost === "") {
     errorEl.textContent = "Please fill in name, interest, product and cost.";
+    form.classList.remove("shake");
+    void form.offsetWidth;
+    form.classList.add("shake");
     return;
   }
   if (Number(cost) < 0) {
@@ -168,19 +269,27 @@ form.addEventListener("submit", (e) => {
     return;
   }
 
-  wishes.unshift({
-    id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
-    name,
-    interest,
-    product,
-    cost: Number(cost),
-    link,
-    createdAt: Date.now(),
-  });
-  saveWishes();
-  form.reset();
-  activeCategory = "All";
-  render();
+  setLoading(true);
+  try {
+    await wishesRef.add({
+      name,
+      interest,
+      product,
+      cost: Number(cost),
+      link,
+      createdAt: Date.now(),
+    });
+    form.reset();
+    activeCategory = "All";
+    confettiBurst();
+    showToast(`🎄 ${name}, your wish is on the list!`);
+  } catch (err) {
+    console.error(err);
+    errorEl.textContent = "Couldn't save your wish. Check your internet and try again.";
+    showToast("Save failed. Please try again.", true);
+  } finally {
+    setLoading(false);
+  }
 });
 
 searchEl.addEventListener("input", render);
@@ -203,4 +312,3 @@ function startSnow() {
 }
 
 startSnow();
-render();
